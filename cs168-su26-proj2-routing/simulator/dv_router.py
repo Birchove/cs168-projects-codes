@@ -179,25 +179,14 @@ class DVRouter(DVRouterBase):
         # 2. rule2: update when it came from next-hop
         # 判断依据来自port: 表格中记录的port, 与当前信息来源port对比, 那么就是来自下一跳. port是唯一连接两两router的
         relevant_entry = self.table[route_dst]
-        if relevant_entry.port == port:
+                                        # 3. rule1: 对比新路由和当前最优路由的路径长度差距
+        if relevant_entry.port == port or new_latency < relevant_entry.latency:
             self.table[route_dst] = TableEntry(
                 dst=route_dst,
                 port=port,
                 latency=new_latency,
                 expire_time=api.current_time() + self.ROUTE_TTL,
             )
-            return
-
-        # 3. rule1: 对比新路由和当前最优路由的路径长度差距
-        if new_latency < relevant_entry.latency:
-            self.table[route_dst] = TableEntry(
-                dst=route_dst,
-                port=port,
-                latency=new_latency,
-                expire_time=api.current_time() + self.ROUTE_TTL,
-            )
-            return
-
 
         ##### End Stages 4, 10 #####
 
