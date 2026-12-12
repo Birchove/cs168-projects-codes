@@ -24,7 +24,7 @@ class DVRouter(DVRouterBase):
 
     # -----------------------------------------------
     # At most one of these should ever be on at once
-    SPLIT_HORIZON = True
+    SPLIT_HORIZON = False
     POISON_REVERSE = False
     # -----------------------------------------------
 
@@ -137,7 +137,16 @@ class DVRouter(DVRouterBase):
         # 注意 distance vector 是全图广播
         for port in self.ports.get_all_ports():
             for host, entry in self.table.items():
+                # Rule 6A
                 if self.SPLIT_HORIZON and entry.port == port:
+                    continue
+                # Rule 6B
+                elif self.POISON_REVERSE and entry.port == port:
+                    self.send_route(port, host, INFINITY)
+                    continue
+                # Rule7, Count to infinity
+                if entry.latency > INFINITY:
+                    self.send_route(port, host, INFINITY)
                     continue
                 self.send_route(port, host, entry.latency)
 
