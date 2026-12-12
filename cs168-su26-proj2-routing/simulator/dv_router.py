@@ -59,6 +59,11 @@ class DVRouter(DVRouterBase):
 
         ##### Begin Stage 10A #####
 
+        # 存入上次更新后, 维护的路由表, 注意这里的键应该是(dst, port), 因为同一个dst, 给到不同port的latency可能是不同的
+        # 同时要注意, 不要存入无关的expiretime, 因为这个量是一定每hop都会改变的
+        # 任何时候, self中都有当前路由状态(table), 以及上一次路由状态(history)
+        self.history = {}
+
         ##### End Stage 10A #####
 
     def add_static_route(self, host, port):
@@ -132,23 +137,27 @@ class DVRouter(DVRouterBase):
         """
         
         ##### Begin Stages 3, 6, 7, 8, 10 #####
+        
+        # Stage10 后修改, 只进行增量式更新, 调整为: 先算值, 再整体发送与更新history
 
-        # 向所有端口, 发送对应的, 本路由器可达的dst, 通过的port, 以及其余表项
-        # 注意 distance vector 是全图广播
-        for port in self.ports.get_all_ports():
+        ports = [single_port] if single_port is not None else self.ports.get_all_ports()
+        for port in ports:
             for host, entry in self.table.items():
-                # Rule 6A
+
+                # Rule 6A, Split Horizon, 最先判断, 因为是直接跳过规则, 不发信息, 也不涉及更新
                 if self.SPLIT_HORIZON and entry.port == port:
                     continue
-                # Rule 6B
-                elif self.POISON_REVERSE and entry.port == port:
-                    self.send_route(port, host, INFINITY)
-                    continue
-                # Rule7, Count to infinity
-                if entry.latency > INFINITY:
-                    self.send_route(port, host, INFINITY)
-                    continue
-                self.send_route(port, host, entry.latency)
+
+                # Rule 6B, 需更新history, 这里统一计算需要更新的延迟       # Rule7, Count to infinity
+                if (self.POISON_REVERSE and entry.port == port) or entry.latency > INFINITY:
+                    advertised_latency = INFINITY
+                else:   # 正常发送的latency
+                    advertised_latency = entry.latency
+
+                # 增量更新, 或强制更新, 发送之后更新history, 代表上一次
+                if force or advertised_latency != self.history.get((host, port)):  # 注意使用get, 避免新增路由时, history没有对应key
+                    self.send_route(port, host, advertised_latency)
+                    self.history[(host, port)] = advertised_latency
 
         ##### End Stages 3, 6, 7, 8, 10 #####
 
@@ -208,6 +217,7 @@ class DVRouter(DVRouterBase):
                 latency=new_latency,
                 expire_time=api.current_time() + self.ROUTE_TTL,
             )
+            self.send_routes(False)     # 只在更新路由后触发
             return
 
         # 2. rule2: update when it came from next-hop
@@ -221,6 +231,7 @@ class DVRouter(DVRouterBase):
                 latency=new_latency,
                 expire_time=api.current_time() + self.ROUTE_TTL,
             )
+            self.send_routes(force=False)   # 只在更新路由后触发
 
         ##### End Stages 4, 10 #####
 
@@ -235,7 +246,8 @@ class DVRouter(DVRouterBase):
         self.ports.add_port(port, latency)
 
         ##### Begin Stage 10B #####
-
+        if self.SEND_ON_LINK_UP:
+            self.send_routes(single_port = port)
         ##### End Stage 10B #####
 
     def handle_link_down(self, port):
@@ -248,7 +260,24 @@ class DVRouter(DVRouterBase):
         self.ports.remove_port(port)
 
         ##### Begin Stage 10B #####
+        port_links = [host for host, entry in self.table.items() if entry.port == port]
+        # 清除对应history
+        self.history = {
+            (h, p): lat for (h, p), lat in self.history.items() if p != port
+        }
+        for host in port_links:
+            if self.POISON_ON_LINK_DOWN:
+                self.table[host] = TableEntry(
+                    dst = host,
+                    port = port,
+                    latency = INFINITY,
+                    expire_time = api.current_time()+self.ROUTE_TTL
+                )
+            else:
+                self.table.pop(host)
+        self.send_routes(False)
 
+            
         ##### End Stage 10B #####
 
     # Feel free to add any helper methods!
