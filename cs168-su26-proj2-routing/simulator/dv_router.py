@@ -163,6 +163,42 @@ class DVRouter(DVRouterBase):
         
         ##### Begin Stages 4, 10 #####
 
+        # 注意路由延迟, 要加上本次传输的延迟
+        new_latency = route_latency + self.ports.get_latency(port)
+
+        # 1. 新路由, 直接更新
+        if route_dst not in self.table:
+            self.table[route_dst] = TableEntry(
+                dst=route_dst,
+                port=port,
+                latency=new_latency,
+                expire_time=api.current_time() + self.ROUTE_TTL,
+            )
+            return
+
+        # 2. rule2: update when it came from next-hop
+        # 判断依据来自port: 表格中记录的port, 与当前信息来源port对比, 那么就是来自下一跳. port是唯一连接两两router的
+        relevant_entry = self.table[route_dst]
+        if relevant_entry.port == port:
+            self.table[route_dst] = TableEntry(
+                dst=route_dst,
+                port=port,
+                latency=new_latency,
+                expire_time=api.current_time() + self.ROUTE_TTL,
+            )
+            return
+
+        # 3. rule1: 对比新路由和当前最优路由的路径长度差距
+        if new_latency < relevant_entry.latency:
+            self.table[route_dst] = TableEntry(
+                dst=route_dst,
+                port=port,
+                latency=new_latency,
+                expire_time=api.current_time() + self.ROUTE_TTL,
+            )
+            return
+
+
         ##### End Stages 4, 10 #####
 
     def handle_link_up(self, port, latency):
