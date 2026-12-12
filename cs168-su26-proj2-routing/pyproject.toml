@@ -1,0 +1,24 @@
+[project]
+name = "cs168-proj2-routing"
+version = "0.1.0"
+description = "CS168 Project 2: Distance Vector routing simulator"
+requires-python = ">=3.8,<3.9"
+
+[dependency-groups]
+dev = [
+    # pkg_resources 由 setuptools<81 提供,是 simulator/lib 里捆绑的 pbr/mock 所必需的
+    "setuptools<81",
+    "pytest>=7,<9",
+]
+
+[tool.uv]
+# 本项目不是可安装的包,uv 只管理依赖,不构建安装项目本身
+package = false
+# 本机 uv 的 rustls 握手失败,改用系统证书(等价于 UV_NATIVE_TLS=true)
+system-certs = true
+
+[tool.pytest.ini_options]
+# 从项目根目录即可运行:uv run pytest
+pythonpath = ["simulator", "simulator/lib"]
+testpaths = ["simulator"]
+python_files = ["dv_unit_tests.py", "dv_comprehensive_test.py"]
