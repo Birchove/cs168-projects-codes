@@ -24,7 +24,7 @@ class DVRouter(DVRouterBase):
 
     # -----------------------------------------------
     # At most one of these should ever be on at once
-    SPLIT_HORIZON = False
+    SPLIT_HORIZON = True
     POISON_REVERSE = False
     # -----------------------------------------------
 
@@ -137,9 +137,13 @@ class DVRouter(DVRouterBase):
         # 注意 distance vector 是全图广播
         for port in self.ports.get_all_ports():
             for host, entry in self.table.items():
+                if self.SPLIT_HORIZON and entry.port == port:
+                    continue
                 self.send_route(port, host, entry.latency)
 
         ##### End Stages 3, 6, 7, 8, 10 #####
+
+
 
     def expire_routes(self):
         """
@@ -149,7 +153,17 @@ class DVRouter(DVRouterBase):
         
         ##### Begin Stages 5, 9 #####
 
+        # 注意这里的expired time 记录的是绝对时间, 不会逐个递减, 所以需要和current time 进行比较
+        expired_hosts = []
+        for k, v in self.table.items():
+            if v.expire_time <= api.current_time():
+                expired_hosts.append(k)
+        for host in expired_hosts:
+            self.table.pop(host)
+            self.s_log(f"Route to {host} expired")
+
         ##### End Stages 5, 9 #####
+
 
     def handle_route_advertisement(self, route_dst, route_latency, port):
         """
