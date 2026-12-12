@@ -167,8 +167,19 @@ class DVRouter(DVRouterBase):
         for k, v in self.table.items():
             if v.expire_time <= api.current_time():
                 expired_hosts.append(k)
+
         for host in expired_hosts:
-            self.table.pop(host)
+            entry = self.table[host]
+                                    # 注意第二个条件, 保证是, 只有首次被expire, 才发送毒化信息, 这样可以保证毒化信息最终消失
+            if self.POISON_EXPIRED and entry.latency < INFINITY:
+                self.table[host] = TableEntry(
+                           dst = host,
+                           port = entry.port,
+                           latency = INFINITY,
+                           expire_time = api.current_time()+self.ROUTE_TTL
+                       )
+            else:
+                self.table.pop(host)
             self.s_log(f"Route to {host} expired")
 
         ##### End Stages 5, 9 #####
